@@ -10,12 +10,16 @@ const PARALLAX_PASSIVE_FACTOR := 0.1
 const PARALLAX_CLICK_BOOST_FACTOR := 0.1
 const PARALLAX_CLICK_BOOST_DURATION := 1.0
 const PARALLAX_MAX_SPEED := 2.5
+const CLICK_VELOCITY_WINDOW := 2.0
+const SPEED_HUD_REFRESH_INTERVAL := 1.0
 
 var _debug_overlay_enabled := false
 
 @onready var _journey_bar: InkProgressBar = %JourneyBar
 @onready var _distance_label: Label = %DistanceLabel
 @onready var _money_label: Label = %MoneyLabel
+@onready var _km_per_click_label: Label = %KmPerClickLabel
+@onready var _speed_label: Label = %SpeedLabel
 @onready var _map_camper: TextureRect = %MapCamper
 @onready var _click_area: PanelContainer = %ClickArea
 @onready var _coin_fx_layer: Control = %CoinFxLayer
@@ -37,6 +41,8 @@ var _scroll_boosts: Array[Dictionary] = []
 var _coin_depth_index := 0
 var _coins_at_level := 0
 var _coins_until_jump := 3
+var _manual_click_samples: Array[Dictionary] = []
+var _speed_hud_timer := 0.0
 var _panel_style: StyleBoxFlat
 
 
@@ -57,6 +63,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_tick_parallax(delta)
+	_tick_velocity_hud(delta)
 
 	if _distance_km >= GOAL_KM:
 		return
@@ -158,9 +165,11 @@ func _register_click(local_pos: Vector2) -> void:
 	if _distance_km >= GOAL_KM:
 		return
 
+	var km := _km_per_click()
 	_money += _money_per_click()
-	_add_distance(_km_per_click())
-	_add_scroll_boost(_km_per_click())
+	_add_distance(km)
+	_add_scroll_boost(km)
+	_record_manual_click(km)
 	_spawn_coin_pop(local_pos)
 	_update_upgrade_ui()
 
@@ -257,6 +266,47 @@ func _km_per_sec() -> float:
 	return total
 
 
+func _record_manual_click(km: float) -> void:
+	_manual_click_samples.append({
+		"km": km,
+		"time": Time.get_ticks_msec() / 1000.0,
+	})
+
+
+func _prune_manual_click_samples() -> void:
+	var cutoff := Time.get_ticks_msec() / 1000.0 - CLICK_VELOCITY_WINDOW
+	var index := 0
+	while index < _manual_click_samples.size():
+		if float(_manual_click_samples[index]["time"]) < cutoff:
+			_manual_click_samples.remove_at(index)
+		else:
+			index += 1
+
+
+func _manual_click_km_per_sec() -> float:
+	var total_km := 0.0
+	for sample: Dictionary in _manual_click_samples:
+		total_km += float(sample["km"])
+	return total_km / CLICK_VELOCITY_WINDOW
+
+
+func _travel_km_per_sec() -> float:
+	return _km_per_sec() + _auto_clicks_per_sec() * _km_per_click() + _manual_click_km_per_sec()
+
+
+func _travel_km_per_hour() -> float:
+	return _travel_km_per_sec() * 3600.0
+
+
+func _tick_velocity_hud(delta: float) -> void:
+	_prune_manual_click_samples()
+	_speed_hud_timer += delta
+	if _speed_hud_timer < SPEED_HUD_REFRESH_INTERVAL:
+		return
+	_speed_hud_timer = 0.0
+	_update_speed_label()
+
+
 func _auto_clicks_per_sec() -> float:
 	var total := 0.0
 	for def in UpgradeCatalog.DEFINITIONS:
@@ -271,17 +321,34 @@ func _reset_trip() -> void:
 	_upgrade_levels.clear()
 	_auto_click_accum = 0.0
 	_scroll_boosts.clear()
+	_manual_click_samples.clear()
+	_speed_hud_timer = 0.0
 	_reset_coin_z_state()
 	_parallax.reset_scroll()
 	_update_trip_ui()
 	_update_upgrade_ui()
+	_update_speed_label()
 
 
 func _update_trip_ui() -> void:
 	_journey_bar.value = _distance_km
-	_distance_label.text = "%s / %s km" % [_format_number(_distance_km), _format_number(GOAL_KM)]
-	_money_label.text = "Money: %s" % _format_number(_money)
+	_update_hud()
 	_update_map_camper()
+
+
+func _update_hud() -> void:
+	_money_label.text = "€ %s" % _format_number(_money)
+	_km_per_click_label.text = "%s km/click" % _format_number(_km_per_click())
+	_distance_label.text = "%s / %s km" % [_format_number(_distance_km), _format_number(GOAL_KM)]
+
+
+func _update_speed_label() -> void:
+	_speed_label.text = "%s km/h" % _format_speed_kmh(_travel_km_per_hour())
+
+
+func _format_speed_kmh(value: float) -> String:
+	var rounded := int(roundf(value / 100.0) * 100.0)
+	return _format_int(rounded)
 
 
 func _update_upgrade_ui() -> void:
@@ -302,7 +369,7 @@ func _update_upgrade_ui() -> void:
 		if UpgradeCatalog.can_buy_more(def, level):
 			_shop_list.add_child(_make_shop_card(def, level))
 
-	_money_label.text = "Money: %s" % _format_number(_money)
+	_update_hud()
 
 
 func _make_shop_card(def: Dictionary, level: int) -> PanelContainer:
