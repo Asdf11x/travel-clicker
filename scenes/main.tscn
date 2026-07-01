@@ -1,0 +1,289 @@
+[gd_scene format=3 uid="uid://danw0iqu6k8d3"]
+
+[ext_resource type="Script" uid="uid://bbimgl4kov321" path="res://scripts/game_screen.gd" id="1_game"]
+[ext_resource type="Script" uid="uid://ryeqxmnaj355" path="res://scripts/map_track.gd" id="2_map"]
+[ext_resource type="Script" uid="uid://dol8lo678utdf" path="res://scripts/parallax_forest.gd" id="2_parallax"]
+[ext_resource type="Script" uid="uid://c4eqoea68ckip" path="res://scripts/driving_window.gd" id="2_window"]
+[ext_resource type="PackedScene" uid="uid://btd3647prpolp" path="res://texture_progress_bar.tscn" id="3_bar"]
+[ext_resource type="Texture2D" uid="uid://dcb6rad8jet1p" path="res://assets/players/camper-Red/MOVE/EAST/SEPARATED/Red_CAMPER_CLEAN_EAST_000.png" id="4_camper"]
+[ext_resource type="Texture2D" uid="uid://c47ll31g766it" path="res://assets/background/forest-city-beach-background.png" id="4_map_bg"]
+[ext_resource type="Texture2D" uid="uid://bdvxkginig6c2" path="res://assets/driving/window2.png" id="5_window"]
+[ext_resource type="Texture2D" uid="uid://c83d5oenc6g52" path="res://assets/effects/ink_bars/ink_freeze_l1.png" id="6_85g3d"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_panel"]
+bg_color = Color(0.1, 0.11, 0.16, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.28, 0.32, 0.42, 1)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_map_header"]
+content_margin_left = 10.0
+content_margin_top = 6.0
+content_margin_right = 10.0
+content_margin_bottom = 6.0
+bg_color = Color(0.07, 0.08, 0.12, 0.72)
+border_width_bottom = 1
+border_color = Color(0.28, 0.32, 0.42, 0.55)
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_ground"]
+bg_color = Color(0.12, 0.1, 0.09, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.2, 0.18, 0.16, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[node name="Main" type="Control" unique_id=110015028]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_game")
+
+[node name="Background" type="ColorRect" parent="." unique_id=622344579]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.07, 0.08, 0.12, 1)
+
+[node name="DebugOverlay" type="PanelContainer" parent="." unique_id=1745517001]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 16.0
+offset_top = -108.0
+offset_right = 360.0
+offset_bottom = -16.0
+grow_vertical = 0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_panel")
+
+[node name="DebugLabel" type="Label" parent="DebugOverlay" unique_id=1531590131]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.7, 0.95, 0.75, 1)
+theme_override_font_sizes/font_size = 12
+text = "Scroll speed: —"
+autowrap_mode = 3
+
+[node name="Root" type="MarginContainer" parent="." unique_id=736506231]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 16
+theme_override_constants/margin_top = 16
+theme_override_constants/margin_right = 16
+theme_override_constants/margin_bottom = 16
+
+[node name="VBox" type="VBoxContainer" parent="Root" unique_id=2038243007]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="MapPanel" type="PanelContainer" parent="Root/VBox" unique_id=385004653]
+custom_minimum_size = Vector2(0, 250)
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_panel")
+
+[node name="MapLayer" type="Control" parent="Root/VBox/MapPanel" unique_id=636028848]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+mouse_filter = 2
+
+[node name="MapTrack" type="Control" parent="Root/VBox/MapPanel/MapLayer" unique_id=921180808]
+unique_name_in_owner = true
+clip_contents = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("2_map")
+
+[node name="MapBackground" type="TextureRect" parent="Root/VBox/MapPanel/MapLayer/MapTrack" unique_id=799123070]
+layout_mode = 0
+mouse_filter = 2
+texture = ExtResource("4_map_bg")
+expand_mode = 1
+
+[node name="MapCamper" type="TextureRect" parent="Root/VBox/MapPanel/MapLayer/MapTrack" unique_id=1289038765]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(250, 125)
+layout_mode = 0
+offset_left = 8.0
+offset_top = 12.0
+offset_right = 258.0
+offset_bottom = 137.0
+texture = ExtResource("4_camper")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="MapHeader" type="PanelContainer" parent="Root/VBox/MapPanel/MapLayer" unique_id=2079580151]
+z_index = 2
+layout_mode = 1
+anchors_preset = 10
+anchor_right = 1.0
+offset_bottom = 40.0
+grow_horizontal = 2
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_map_header")
+
+[node name="MapHeaderRow" type="HBoxContainer" parent="Root/VBox/MapPanel/MapLayer/MapHeader" unique_id=1312746838]
+layout_mode = 2
+
+[node name="MapTitle" type="Label" parent="Root/VBox/MapPanel/MapLayer/MapHeader/MapHeaderRow" unique_id=367684029]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 18
+
+[node name="MoneyLabel" type="Label" parent="Root/VBox/MapPanel/MapLayer/MapHeader/MapHeaderRow" unique_id=1958953774]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.82, 0.35, 1)
+theme_override_font_sizes/font_size = 16
+text = "€: 0"
+
+[node name="DistanceLabel" type="Label" parent="Root/VBox/MapPanel/MapLayer/MapHeader/MapHeaderRow" unique_id=848712241]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.55, 0.85, 1, 1)
+theme_override_font_sizes/font_size = 18
+text = "0 / 1,000,000 km"
+horizontal_alignment = 2
+
+[node name="JourneyBar" parent="Root/VBox/MapPanel" unique_id=4049646 instance=ExtResource("3_bar")]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(144, 33)
+layout_mode = 2
+size_flags_horizontal = 3
+texture_progress = ExtResource("6_85g3d")
+bar_theme = 0
+display_scale = 3.0
+
+[node name="Body" type="HBoxContainer" parent="Root/VBox" unique_id=971420576]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 16
+
+[node name="ClickArea" type="PanelContainer" parent="Root/VBox/Body" unique_id=965602824]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_styles/panel = SubResource("StyleBoxFlat_ground")
+
+[node name="Ground" type="Control" parent="Root/VBox/Body/ClickArea" unique_id=1935213558]
+clip_contents = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+mouse_filter = 2
+
+[node name="ParallaxForest" type="Control" parent="Root/VBox/Body/ClickArea/Ground" unique_id=1266445500]
+unique_name_in_owner = true
+clip_contents = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("2_parallax")
+
+[node name="CoinFxLayer" type="Control" parent="Root/VBox/Body/ClickArea/Ground" unique_id=1850580192]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="DrivingWindow" type="TextureRect" parent="Root/VBox/Body/ClickArea/Ground" unique_id=1522613820]
+unique_name_in_owner = true
+z_index = 10
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("5_window")
+expand_mode = 1
+stretch_mode = 6
+script = ExtResource("2_window")
+
+[node name="UpgradeSidebar" type="PanelContainer" parent="Root/VBox/Body" unique_id=701949211]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(300, 0)
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_styles/panel = SubResource("StyleBoxFlat_panel")
+
+[node name="UpgradeVBox" type="VBoxContainer" parent="Root/VBox/Body/UpgradeSidebar" unique_id=598916914]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="UpgradeTitle" type="Label" parent="Root/VBox/Body/UpgradeSidebar/UpgradeVBox" unique_id=492013175]
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "Upgrades"
+
+[node name="Scroll" type="ScrollContainer" parent="Root/VBox/Body/UpgradeSidebar/UpgradeVBox" unique_id=63348716]
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="ScrollVBox" type="VBoxContainer" parent="Root/VBox/Body/UpgradeSidebar/UpgradeVBox/Scroll" unique_id=474732467]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 10
+
+[node name="ShopSection" type="Label" parent="Root/VBox/Body/UpgradeSidebar/UpgradeVBox/Scroll/ScrollVBox" unique_id=1309625593]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.55, 0.6, 0.7, 1)
+theme_override_font_sizes/font_size = 12
+text = "Available"
+
+[node name="ShopList" type="VBoxContainer" parent="Root/VBox/Body/UpgradeSidebar/UpgradeVBox/Scroll/ScrollVBox" unique_id=1582423244]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="OwnedSection" type="Label" parent="Root/VBox/Body/UpgradeSidebar/UpgradeVBox/Scroll/ScrollVBox" unique_id=2033784243]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.55, 0.6, 0.7, 1)
+theme_override_font_sizes/font_size = 12
+text = "Owned"
+
+[node name="OwnedList" type="VBoxContainer" parent="Root/VBox/Body/UpgradeSidebar/UpgradeVBox/Scroll/ScrollVBox" unique_id=212155721]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 4

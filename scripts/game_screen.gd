@@ -1,0 +1,423 @@
+extends Control
+
+const GOAL_KM := 1_000_000.0
+const BASE_KM_PER_CLICK := 1.0
+const BASE_MONEY_PER_CLICK := 1.0
+
+const PARALLAX_BASE_SPEED := 0.1
+const PARALLAX_AUTO_BONUS := 0.01
+const PARALLAX_PASSIVE_FACTOR := 0.1
+const PARALLAX_CLICK_BOOST_FACTOR := 0.1
+const PARALLAX_CLICK_BOOST_DURATION := 1.0
+const PARALLAX_MAX_SPEED := 2.5
+
+var _debug_overlay_enabled := false
+
+@onready var _journey_bar: InkProgressBar = %JourneyBar
+@onready var _distance_label: Label = %DistanceLabel
+@onready var _money_label: Label = %MoneyLabel
+@onready var _map_camper: TextureRect = %MapCamper
+@onready var _click_area: PanelContainer = %ClickArea
+@onready var _coin_fx_layer: Control = %CoinFxLayer
+@onready var _upgrade_sidebar: PanelContainer = %UpgradeSidebar
+@onready var _shop_list: VBoxContainer = %ShopList
+@onready var _owned_list: VBoxContainer = %OwnedList
+@onready var _owned_section: Label = %OwnedSection
+@onready var _map_track: MapTrack = %MapTrack
+@onready var _parallax: ParallaxForest = %ParallaxForest
+@onready var _driving_window: DrivingWindow = %DrivingWindow
+@onready var _debug_overlay: PanelContainer = %DebugOverlay
+@onready var _debug_label: Label = %DebugLabel
+
+var _distance_km := 0.0
+var _money := 0.0
+var _upgrade_levels: Dictionary = {}
+var _auto_click_accum := 0.0
+var _scroll_boosts: Array[Dictionary] = []
+var _coin_depth_index := 0
+var _coins_at_level := 0
+var _coins_until_jump := 3
+var _panel_style: StyleBoxFlat
+
+
+func _ready() -> void:
+	_panel_style = _upgrade_sidebar.get_theme_stylebox("panel") as StyleBoxFlat
+	_journey_bar.max_value = GOAL_KM
+	_journey_bar.visible = false
+	_click_area.gui_input.connect(_on_click_area_gui_input)
+	_map_track.resized.connect(_update_map_camper)
+	_map_camper.resized.connect(_sync_map_camper_to_track)
+	_sync_map_camper_to_track()
+	_debug_overlay_enabled = ProjectSettings.get_setting("game/debug_overlay", false)
+	_debug_overlay.visible = _debug_overlay_enabled
+	_reset_trip()
+	await get_tree().process_frame
+	_update_map_camper()
+
+
+func _process(delta: float) -> void:
+	_tick_parallax(delta)
+
+	if _distance_km >= GOAL_KM:
+		return
+
+	var km_sec := _km_per_sec()
+	if km_sec > 0.0:
+		_add_distance(km_sec * delta)
+
+	_auto_click_accum += _auto_clicks_per_sec() * delta
+	while _auto_click_accum >= 1.0:
+		_auto_click_accum -= 1.0
+		_apply_auto_click()
+
+
+func _tick_parallax(delta: float) -> void:
+	_decay_scroll_boosts(delta)
+	var breakdown := _parallax_speed_breakdown()
+	_parallax.advance_scroll(float(breakdown["speed"]) * delta)
+	_driving_window.apply_drive_motion(float(breakdown["speed"]), delta)
+	if _debug_overlay_enabled:
+		_update_debug_overlay(breakdown)
+
+
+func _parallax_speed_breakdown() -> Dictionary:
+	var base := PARALLAX_BASE_SPEED
+	var auto := _auto_clicks_per_sec() * PARALLAX_AUTO_BONUS
+	var passive := _km_per_sec() * PARALLAX_PASSIVE_FACTOR
+	var boosts := _scroll_boost_total()
+	var raw := base + auto + passive + boosts
+	var speed := minf(raw, PARALLAX_MAX_SPEED)
+	return {
+		"base": base,
+		"auto": auto,
+		"passive": passive,
+		"boosts": boosts,
+		"raw": raw,
+		"speed": speed,
+		"capped": raw > speed,
+		"boost_count": _scroll_boosts.size(),
+	}
+
+
+func _parallax_scroll_speed() -> float:
+	return float(_parallax_speed_breakdown()["speed"])
+
+
+func _update_debug_overlay(breakdown: Dictionary) -> void:
+	var capped_line := " (CAPPED)" if breakdown["capped"] else ""
+	_debug_label.text = (
+		"Scroll speed: %s / %s%s\n"
+		% [_format_number(breakdown["speed"]), _format_number(PARALLAX_MAX_SPEED), capped_line]
+		+ "  base %s · auto %s · passive %s · boosts %s\n"
+		% [
+			_format_number(breakdown["base"]),
+			_format_number(breakdown["auto"]),
+			_format_number(breakdown["passive"]),
+			_format_number(breakdown["boosts"]),
+		]
+		+ "  active click boosts: %d · raw %s"
+		% [int(breakdown["boost_count"]), _format_number(breakdown["raw"])]
+	)
+
+
+func _scroll_boost_total() -> float:
+	var total := 0.0
+	for boost: Dictionary in _scroll_boosts:
+		total += float(boost["amount"])
+	return total
+
+
+func _add_scroll_boost(km_amount: float) -> void:
+	if km_amount <= 0.0:
+		return
+	_scroll_boosts.append({
+		"amount": km_amount * PARALLAX_CLICK_BOOST_FACTOR,
+		"time_left": PARALLAX_CLICK_BOOST_DURATION,
+	})
+
+
+func _decay_scroll_boosts(delta: float) -> void:
+	var index := 0
+	while index < _scroll_boosts.size():
+		var boost: Dictionary = _scroll_boosts[index]
+		boost["time_left"] = float(boost["time_left"]) - delta
+		if float(boost["time_left"]) <= 0.0:
+			_scroll_boosts.remove_at(index)
+		else:
+			index += 1
+
+
+func _on_click_area_gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var click := event as InputEventMouseButton
+		if click.button_index == MOUSE_BUTTON_LEFT and click.pressed:
+			_register_click(_coin_fx_layer.get_local_mouse_position())
+
+
+func _register_click(local_pos: Vector2) -> void:
+	if _distance_km >= GOAL_KM:
+		return
+
+	_money += _money_per_click()
+	_add_distance(_km_per_click())
+	_add_scroll_boost(_km_per_click())
+	_spawn_coin_pop(local_pos)
+	_update_upgrade_ui()
+
+
+func _apply_auto_click() -> void:
+	if _distance_km >= GOAL_KM:
+		return
+
+	_money += _money_per_click()
+	_add_distance(_km_per_click())
+	var area_size := _coin_fx_layer.size
+	var local_pos := Vector2(randf_range(0.2, 0.8), randf_range(0.3, 0.8)) * area_size
+	_spawn_coin_pop(local_pos)
+	_update_upgrade_ui()
+
+
+func _click_worth() -> float:
+	return maxf(_km_per_click(), _money_per_click())
+
+
+func _spawn_coin_pop(local_pos: Vector2) -> void:
+	var layer := _parallax.get_coin_layer(_coin_depth_index)
+	var layer_pos := layer.get_global_transform().affine_inverse() * _coin_fx_layer.get_global_transform() * local_pos
+	var depth_count := ParallaxForest.coin_depth_count()
+	var z_offset := _parallax.get_coin_z_offset(_coin_depth_index)
+	ClickCoinPop.spawn(layer, _click_worth(), layer_pos, _coin_depth_index, depth_count, z_offset)
+	_coins_at_level += 1
+	if _coins_at_level < _coins_until_jump:
+		return
+	_coins_at_level = 0
+	_coins_until_jump = randi_range(1, 5)
+	_coin_depth_index = ParallaxForest.step_coin_depth(_coin_depth_index)
+
+
+func _reset_coin_z_state() -> void:
+	_coin_depth_index = ParallaxForest.default_coin_depth()
+	_coins_at_level = 0
+	_coins_until_jump = randi_range(1, 5)
+
+
+func _add_distance(km: float) -> void:
+	_distance_km = minf(_distance_km + km, GOAL_KM)
+	_update_trip_ui()
+
+
+func _upgrade_level(upgrade_id: String) -> int:
+	return int(_upgrade_levels.get(upgrade_id, 0))
+
+
+func _set_upgrade_level(upgrade_id: String, level: int) -> void:
+	_upgrade_levels[upgrade_id] = level
+
+
+func _on_buy_upgrade(upgrade_id: String) -> void:
+	var def := UpgradeCatalog.get_def(upgrade_id)
+	if def.is_empty():
+		return
+
+	var level := _upgrade_level(upgrade_id)
+	if not UpgradeCatalog.can_buy_more(def, level):
+		return
+
+	var cost: float = float(def["cost"])
+	if _money < cost:
+		return
+
+	_money -= cost
+	_set_upgrade_level(upgrade_id, level + 1)
+	_update_trip_ui()
+	_update_upgrade_ui()
+
+
+func _km_per_click() -> float:
+	var total := BASE_KM_PER_CLICK
+	for def in UpgradeCatalog.DEFINITIONS:
+		var level := _upgrade_level(def["id"])
+		total += float(def.get("km_click", 0.0)) * float(level)
+	return total
+
+
+func _money_per_click() -> float:
+	var total := BASE_MONEY_PER_CLICK
+	for def in UpgradeCatalog.DEFINITIONS:
+		var level := _upgrade_level(def["id"])
+		total += float(def.get("money_click", 0.0)) * float(level)
+	return total
+
+
+func _km_per_sec() -> float:
+	var total := 0.0
+	for def in UpgradeCatalog.DEFINITIONS:
+		var level := _upgrade_level(def["id"])
+		total += float(def.get("km_sec", 0.0)) * float(level)
+	return total
+
+
+func _auto_clicks_per_sec() -> float:
+	var total := 0.0
+	for def in UpgradeCatalog.DEFINITIONS:
+		var level := _upgrade_level(def["id"])
+		total += float(def.get("auto_clicks_sec", 0.0)) * float(level)
+	return total
+
+
+func _reset_trip() -> void:
+	_distance_km = 0.0
+	_money = 0.0
+	_upgrade_levels.clear()
+	_auto_click_accum = 0.0
+	_scroll_boosts.clear()
+	_reset_coin_z_state()
+	_parallax.reset_scroll()
+	_update_trip_ui()
+	_update_upgrade_ui()
+
+
+func _update_trip_ui() -> void:
+	_journey_bar.value = _distance_km
+	_distance_label.text = "%s / %s km" % [_format_number(_distance_km), _format_number(GOAL_KM)]
+	_money_label.text = "Money: %s" % _format_number(_money)
+	_update_map_camper()
+
+
+func _update_upgrade_ui() -> void:
+	_clear_children(_shop_list)
+	_clear_children(_owned_list)
+
+	var owned_count := 0
+	for def in UpgradeCatalog.DEFINITIONS:
+		var level := _upgrade_level(def["id"])
+		if level > 0:
+			owned_count += 1
+			_owned_list.add_child(_make_owned_row(def, level))
+
+	_owned_section.visible = owned_count > 0
+
+	for def in UpgradeCatalog.DEFINITIONS:
+		var level := _upgrade_level(def["id"])
+		if UpgradeCatalog.can_buy_more(def, level):
+			_shop_list.add_child(_make_shop_card(def, level))
+
+	_money_label.text = "Money: %s" % _format_number(_money)
+
+
+func _make_shop_card(def: Dictionary, level: int) -> PanelContainer:
+	var card := PanelContainer.new()
+	if _panel_style:
+		card.add_theme_stylebox_override("panel", _panel_style.duplicate())
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 6)
+	card.add_child(vbox)
+
+	var title := _make_label(def["name"], 16)
+	vbox.add_child(title)
+
+	var desc := _make_label(def["desc"], 12, Color(0.55, 0.6, 0.7))
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(desc)
+
+	var button := Button.new()
+	var cost: float = float(def["cost"])
+	var upgrade_id: String = def["id"]
+	if bool(def.get("roman", false)):
+		button.text = "Buy %s %s — %s coins" % [
+			def["name"],
+			UpgradeCatalog.to_roman(level + 1),
+			_format_number(cost),
+		]
+	else:
+		button.text = "Buy — %s coins" % _format_number(cost)
+	button.disabled = _money < cost
+	button.pressed.connect(_on_buy_upgrade.bind(upgrade_id))
+	vbox.add_child(button)
+
+	return card
+
+
+func _make_owned_row(def: Dictionary, level: int) -> HBoxContainer:
+	var row := HBoxContainer.new()
+
+	var name_label := _make_label(UpgradeCatalog.owned_label(def, level), 14, Color(0.85, 0.9, 0.95))
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(name_label)
+
+	var effect := _effect_summary(def, level)
+	var effect_label := _make_label(effect, 12, Color(0.55, 0.75, 0.55))
+	effect_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(effect_label)
+
+	return row
+
+
+func _effect_summary(def: Dictionary, level: int) -> String:
+	var parts: PackedStringArray = []
+	var km_click: float = float(def.get("km_click", 0.0)) * float(level)
+	var money_click: float = float(def.get("money_click", 0.0)) * float(level)
+	var km_sec: float = float(def.get("km_sec", 0.0)) * float(level)
+	var auto_sec: float = float(def.get("auto_clicks_sec", 0.0)) * float(level)
+	if km_click > 0.0:
+		parts.append("+%s km" % _format_number(km_click))
+	if money_click > 0.0:
+		parts.append("+%s $" % _format_number(money_click))
+	if km_sec > 0.0:
+		parts.append("%s km/s" % _format_number(km_sec))
+	if auto_sec > 0.0:
+		parts.append("%s auto/s" % _format_number(auto_sec))
+	return ", ".join(parts)
+
+
+func _make_label(text: String, font_size: int, color: Color = Color.WHITE) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", color)
+	return label
+
+
+func _clear_children(node: Node) -> void:
+	for child in node.get_children():
+		node.remove_child(child)
+		child.queue_free()
+
+
+func _sync_map_camper_to_track() -> void:
+	var camper_size := _map_camper.size
+	if camper_size == Vector2.ZERO:
+		camper_size = _map_camper.custom_minimum_size
+	_map_track.set_camper_size(camper_size)
+	_update_map_camper()
+
+
+func _update_map_camper() -> void:
+	if _map_track.size.x <= 0.0:
+		return
+
+	var ratio := 0.0 if GOAL_KM <= 0.0 else clampf(_distance_km / GOAL_KM, 0.0, 1.0)
+	var camper_size: Vector2 = _map_camper.size
+	if camper_size == Vector2.ZERO:
+		camper_size = _map_camper.custom_minimum_size
+	var track_pos: Vector2 = _map_track.get_camper_position(ratio, camper_size)
+	_map_camper.position = track_pos
+	_map_camper.rotation = _map_track.get_angle_on_road(ratio)
+	_map_camper.pivot_offset = Vector2(camper_size.x * 0.5, camper_size.y * MapTrack.CAMPER_FOOT_RATIO)
+
+
+func _format_number(value: float) -> String:
+	if is_equal_approx(value, roundf(value)):
+		return _format_int(int(roundf(value)))
+	return "%.1f" % value
+
+
+func _format_int(value: int) -> String:
+	var digits := str(value)
+	var result := ""
+	for i in range(digits.length()):
+		if i > 0 and (digits.length() - i) % 3 == 0:
+			result += ","
+		result += digits[i]
+	return result

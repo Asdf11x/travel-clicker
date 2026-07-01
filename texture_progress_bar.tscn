@@ -1,0 +1,16 @@
+[gd_scene load_steps=4 format=3 uid="uid://btd3647prpolp"]
+
+[ext_resource type="Script" path="res://scripts/ink_progress_bar.gd" id="1_ink"]
+[ext_resource type="Texture2D" uid="uid://d3y5mfhm1yse7" path="res://assets/effects/ink_bars/bar_r00_c0.png" id="2_frame"]
+[ext_resource type="Texture2D" uid="uid://chyh1gel06x8p" path="res://assets/effects/ink_bars/ink_poison_l1.png" id="3_fill"]
+
+[node name="InkProgressBar" type="TextureProgressBar"]
+custom_minimum_size = Vector2(192, 80)
+offset_right = 192.0
+offset_bottom = 80.0
+value = 65.0
+texture_under = ExtResource("2_frame")
+texture_progress = ExtResource("3_fill")
+script = ExtResource("1_ink")
+bar_theme = 1
+display_scale = 4.0
