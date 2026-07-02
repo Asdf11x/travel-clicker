@@ -9,9 +9,14 @@ const PARALLAX_AUTO_BONUS := 0.01
 const PARALLAX_PASSIVE_FACTOR := 0.1
 const PARALLAX_CLICK_BOOST_FACTOR := 0.1
 const PARALLAX_CLICK_BOOST_DURATION := 1.0
-const PARALLAX_MAX_SPEED := 2.5
+const PARALLAX_MAX_SPEED_DEFAULT := 2.5
+const DEBUG_SCROLL_MULTIPLIER_STEP := 0.25
+const DEBUG_SCROLL_MULTIPLIER_MIN := 0.1
 const CLICK_VELOCITY_WINDOW := 2.0
 const SPEED_HUD_REFRESH_INTERVAL := 1.0
+const DEBUG_SKIP_KM := 100_000.0
+const BIOME_CITY_AT_RATIO := 1.0 / 3.0
+const BIOME_OCEAN_AT_RATIO := 2.0 / 3.0
 
 var _debug_overlay_enabled := false
 
@@ -43,6 +48,9 @@ var _coins_at_level := 0
 var _coins_until_jump := 3
 var _manual_click_samples: Array[Dictionary] = []
 var _speed_hud_timer := 0.0
+var _parallax_biome: ParallaxForest.Biome = ParallaxForest.Biome.FOREST
+var _parallax_max_speed := PARALLAX_MAX_SPEED_DEFAULT
+var _debug_scroll_multiplier := 1.0
 var _panel_style: StyleBoxFlat
 
 
@@ -59,6 +67,44 @@ func _ready() -> void:
 	_reset_trip()
 	await get_tree().process_frame
 	_update_map_camper()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not (event is InputEventKey):
+		return
+	var key := event as InputEventKey
+	if not key.pressed or key.echo:
+		return
+
+	match key.keycode:
+		KEY_W:
+			_add_distance(DEBUG_SKIP_KM)
+			get_viewport().set_input_as_handled()
+		KEY_S:
+			_add_distance(-DEBUG_SKIP_KM)
+			get_viewport().set_input_as_handled()
+		KEY_E:
+			_adjust_debug_scroll_multiplier(DEBUG_SCROLL_MULTIPLIER_STEP)
+			get_viewport().set_input_as_handled()
+		KEY_D:
+			_adjust_debug_scroll_multiplier(-DEBUG_SCROLL_MULTIPLIER_STEP)
+			get_viewport().set_input_as_handled()
+
+
+func _adjust_debug_scroll_multiplier(delta: float) -> void:
+	_debug_scroll_multiplier = maxf(DEBUG_SCROLL_MULTIPLIER_MIN, _debug_scroll_multiplier + delta)
+	var breakdown := _parallax_speed_breakdown()
+	print(
+		"Scroll x%s · speed %s / cap %s%s"
+		% [
+			_format_number(_debug_scroll_multiplier),
+			_format_number(breakdown["speed"]),
+			_format_number(_parallax_max_speed),
+			" (CAPPED)" if breakdown["capped"] else "",
+		]
+	)
+	if _debug_overlay_enabled:
+		_update_debug_overlay(breakdown)
 
 
 func _process(delta: float) -> void:
@@ -92,8 +138,8 @@ func _parallax_speed_breakdown() -> Dictionary:
 	var auto := _auto_clicks_per_sec() * PARALLAX_AUTO_BONUS
 	var passive := _km_per_sec() * PARALLAX_PASSIVE_FACTOR
 	var boosts := _scroll_boost_total()
-	var raw := base + auto + passive + boosts
-	var speed := minf(raw, PARALLAX_MAX_SPEED)
+	var raw := (base + auto + passive + boosts) * _debug_scroll_multiplier
+	var speed := minf(raw, _parallax_max_speed)
 	return {
 		"base": base,
 		"auto": auto,
@@ -103,6 +149,7 @@ func _parallax_speed_breakdown() -> Dictionary:
 		"speed": speed,
 		"capped": raw > speed,
 		"boost_count": _scroll_boosts.size(),
+		"multiplier": _debug_scroll_multiplier,
 	}
 
 
@@ -113,8 +160,13 @@ func _parallax_scroll_speed() -> float:
 func _update_debug_overlay(breakdown: Dictionary) -> void:
 	var capped_line := " (CAPPED)" if breakdown["capped"] else ""
 	_debug_label.text = (
-		"Scroll speed: %s / %s%s\n"
-		% [_format_number(breakdown["speed"]), _format_number(PARALLAX_MAX_SPEED), capped_line]
+		"Scroll speed: %s / %s%s (x%s)\n"
+		% [
+			_format_number(breakdown["speed"]),
+			_format_number(_parallax_max_speed),
+			capped_line,
+			_format_number(breakdown["multiplier"]),
+		]
 		+ "  base %s · auto %s · passive %s · boosts %s\n"
 		% [
 			_format_number(breakdown["base"]),
@@ -193,7 +245,7 @@ func _click_worth() -> float:
 func _spawn_coin_pop(local_pos: Vector2) -> void:
 	var layer := _parallax.get_coin_layer(_coin_depth_index)
 	var layer_pos := layer.get_global_transform().affine_inverse() * _coin_fx_layer.get_global_transform() * local_pos
-	var depth_count := ParallaxForest.coin_depth_count()
+	var depth_count := _parallax.coin_depth_count()
 	var z_offset := _parallax.get_coin_z_offset(_coin_depth_index)
 	ClickCoinPop.spawn(layer, _click_worth(), layer_pos, _coin_depth_index, depth_count, z_offset)
 	_coins_at_level += 1
@@ -201,18 +253,37 @@ func _spawn_coin_pop(local_pos: Vector2) -> void:
 		return
 	_coins_at_level = 0
 	_coins_until_jump = randi_range(1, 5)
-	_coin_depth_index = ParallaxForest.step_coin_depth(_coin_depth_index)
+	_coin_depth_index = _parallax.step_coin_depth(_coin_depth_index)
 
 
 func _reset_coin_z_state() -> void:
-	_coin_depth_index = ParallaxForest.default_coin_depth()
+	_coin_depth_index = _parallax.default_coin_depth()
 	_coins_at_level = 0
 	_coins_until_jump = randi_range(1, 5)
 
 
 func _add_distance(km: float) -> void:
-	_distance_km = minf(_distance_km + km, GOAL_KM)
+	_distance_km = clampf(_distance_km + km, 0.0, GOAL_KM)
+	_update_parallax_biome()
 	_update_trip_ui()
+
+
+func _parallax_biome_for_distance(km: float) -> ParallaxForest.Biome:
+	var ratio := 0.0 if GOAL_KM <= 0.0 else km / GOAL_KM
+	if ratio >= BIOME_OCEAN_AT_RATIO:
+		return ParallaxForest.Biome.OCEAN
+	if ratio >= BIOME_CITY_AT_RATIO:
+		return ParallaxForest.Biome.CITY
+	return ParallaxForest.Biome.FOREST
+
+
+func _update_parallax_biome() -> void:
+	var biome := _parallax_biome_for_distance(_distance_km)
+	if biome == _parallax_biome:
+		return
+	_parallax_biome = biome
+	_parallax.set_biome(biome)
+	_reset_coin_z_state()
 
 
 func _upgrade_level(upgrade_id: String) -> int:
@@ -323,8 +394,12 @@ func _reset_trip() -> void:
 	_scroll_boosts.clear()
 	_manual_click_samples.clear()
 	_speed_hud_timer = 0.0
-	_reset_coin_z_state()
+	_parallax_biome = ParallaxForest.Biome.FOREST
+	_parallax_max_speed = PARALLAX_MAX_SPEED_DEFAULT
+	_debug_scroll_multiplier = 1.0
+	_parallax.set_biome(_parallax_biome)
 	_parallax.reset_scroll()
+	_reset_coin_z_state()
 	_update_trip_ui()
 	_update_upgrade_ui()
 	_update_speed_label()
