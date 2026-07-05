@@ -1,8 +1,8 @@
 extends Control
 class_name MapTrack
 
-## Road Y matches the yellow center line in forest-city-beach-background.png (1024px tall).
-const SOURCE_BG_SIZE := Vector2(4128.0, 1024.0)
+## Road Y matches the yellow center line in forest-city-beach-background-4.png (1024px tall).
+const SOURCE_BG_SIZE := Vector2(4162.0, 1024.0)
 const SOURCE_ROAD_Y := 928.0
 const ROAD_Y_RATIO := SOURCE_ROAD_Y / SOURCE_BG_SIZE.y
 const ROAD_PADDING := 12.0

@@ -6,6 +6,10 @@ const POP_RISE_FRONT := 62.0
 const POP_RISE_BACK := 38.0
 const COIN_DISPLAY_SIZE := 28.0
 const PURSE_DISPLAY_SIZE := 44.0
+const SPRINKLE_COUNT := 4
+const SPRINKLE_COUNT_HEAVY := 7
+const SPRINKLE_SIZE := 6.0
+const SPRINKLE_SPREAD := 22.0
 
 const TIERS: Array[Dictionary] = [
 	{"max": 5, "path": "res://assets/money/coins/Blank Tin Piece.png", "purse": false},
@@ -66,6 +70,8 @@ static func spawn(
 	depth_index: int,
 	depth_count: int,
 	coin_z_offset: int = 0,
+	sprinkle: bool = false,
+	heavy_sprinkle: bool = false,
 ) -> void:
 	var pick := texture_for_click_worth(worth)
 	var pop := ClickCoinPop.new()
@@ -82,9 +88,38 @@ static func spawn(
 	pop.scale = Vector2(depth_scale, depth_scale)
 	pop.pivot_offset = Vector2(display_size, display_size) * 0.5
 	pop.position = local_pos - pop.pivot_offset * depth_scale
-	pop.modulate = Color(1.0, 1.0, 1.0, alpha_for_depth(depth_index, depth_count))
+	var alpha := alpha_for_depth(depth_index, depth_count)
+	if sprinkle:
+		pop.modulate = Color(1.0, 0.98, 0.72, alpha)
+	else:
+		pop.modulate = Color(1.0, 1.0, 1.0, alpha)
 	parent.add_child(pop)
+	if sprinkle:
+		pop._spawn_sprinkles(heavy_sprinkle)
 	pop._play(depth_index, depth_count)
+
+
+func _spawn_sprinkles(heavy: bool) -> void:
+	var count := SPRINKLE_COUNT_HEAVY if heavy else SPRINKLE_COUNT
+	for i in count:
+		var spark := ColorRect.new()
+		spark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		spark.color = Color(1.0, 0.92, 0.45, 0.95) if heavy else Color(1.0, 0.98, 0.7, 0.9)
+		spark.size = Vector2(SPRINKLE_SIZE, SPRINKLE_SIZE)
+		spark.pivot_offset = spark.size * 0.5
+		var angle := randf() * TAU
+		var dist := randf_range(SPRINKLE_SPREAD * 0.35, SPRINKLE_SPREAD)
+		spark.position = pivot_offset + Vector2(cos(angle), sin(angle)) * dist
+		spark.z_index = z_index + 1
+		add_child(spark)
+		var tween := spark.create_tween()
+		tween.set_parallel(true)
+		tween.tween_property(spark, "position", spark.position + Vector2(randf_range(-8.0, 8.0), -randf_range(18.0, 34.0)), POP_DURATION * 0.85)\
+			.set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+		tween.tween_property(spark, "modulate:a", 0.0, POP_DURATION * 0.7)\
+			.set_delay(POP_DURATION * 0.15).set_ease(Tween.EASE_IN)
+		tween.tween_property(spark, "scale", Vector2(0.2, 0.2), POP_DURATION * 0.75)
+		tween.chain().tween_callback(spark.queue_free)
 
 
 func _play(depth_index: int, depth_count: int) -> void:
